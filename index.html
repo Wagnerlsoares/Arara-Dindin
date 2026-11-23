@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Arara Dindin</title>
+<style>
+/* ===== PASSO 1: CORES (mude aqui para trocar o visual) ===== */
+:root{--bg:#0f1720;--card:#1b2735;--txt:#eef2f6;--mut:#8fa1b3;--ac:#22c55e;--neg:#f87171}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--txt);padding-bottom:24px}
+header{position:sticky;top:0;z-index:5;background:#0b1118;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px}
+header b{font-size:18px}
+#app{max-width:760px;margin:auto;padding:12px}  /* max-width: no PC fica centralizado */
+.card{background:var(--card);border-radius:12px;padding:12px;margin-bottom:12px}
+h3{margin:0 0 8px}
+.row{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #263648}
+.row:last-child{border:0}
+.neg{color:var(--neg)}.pos{color:var(--ac)}.mut{color:var(--mut);font-size:12px}
+input,select,button{font:inherit;padding:9px;border-radius:8px;border:1px solid #33465c;background:#0f1720;color:var(--txt);width:100%;margin:3px 0}
+button{background:var(--ac);color:#05210f;font-weight:700;border:0;cursor:pointer}
+button.x{background:none;color:var(--neg);width:auto;padding:0 6px}
+.mes{display:flex;align-items:center;gap:8px}.mes button{width:auto;padding:6px 12px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.bar{background:var(--ac);height:10px;border-radius:5px;min-width:2px}
+label{display:block;margin-top:6px}
+/* Tela de abertura: a imagem cobre a tela toda; a classe .off faz sumir suavemente */
+#splash{position:fixed;inset:0;z-index:99;background:#f7f4f1;transition:opacity .6s}
+#splash img{width:100%;height:100%;object-fit:cover}
+#splash.off{opacity:0;pointer-events:none}
+/* Menu em cascata (fica no topo): abre para baixo e os itens aparecem um depois do outro */
+.top{display:flex;align-items:center;gap:10px}
+#mb{width:auto;margin:0;padding:8px 12px;background:var(--card);color:var(--txt)}
+#menu{position:absolute;top:100%;left:0;right:0;background:#0b1118;max-height:0;overflow:hidden;transition:max-height .4s ease;box-shadow:0 8px 16px #0008}
+#menu.open{max-height:560px}
+#menu button{display:block;background:none;color:var(--txt);text-align:left;border-radius:0;border-top:1px solid #1b2735;margin:0;padding:13px 18px;opacity:0;transform:translateY(-10px);transition:opacity .25s,transform .25s}
+#menu.open button{opacity:1;transform:none;transition-delay:calc(var(--i)*45ms)} /* 45ms = intervalo entre os itens */
+#menu button.on{color:var(--ac);font-weight:700}
+.row input{width:auto;min-width:0;flex:1}
+</style>
+</head>
+<body>
+<div id="splash"><img src="splash.jpg" alt=""></div>
+<header>
+  <div class="top"><button id="mb" onclick="menu()">☰ <span id="tn">Menu</span></button><b>🦜 Arara Dindin</b></div>
+  <div class="mes"><button onclick="mover(-1)">‹</button><span id="mes"></span><button onclick="mover(1)">›</button></div>
+  <!-- Para criar um item novo no menu: copie uma linha, mude data-t, o número em --i e o texto -->
+  <div id="menu">
+    <button data-t="resumo" style="--i:0" onclick="ir('resumo')">📊 Resumo</button>
+    <button data-t="cartoes" style="--i:1" onclick="ir('cartoes')">💳 Cartões</button>
+    <button data-t="bancos" style="--i:2" onclick="ir('bancos')">🏦 Bancos</button>
+    <button data-t="invest" style="--i:3" onclick="ir('invest')">📈 Investimentos</button>
+    <button data-t="salario" style="--i:4" onclick="ir('salario')">💵 Salário</button>
+    <button data-t="fixos" style="--i:5" onclick="ir('fixos')">🔁 Fixos</button>
+    <button data-t="despesas" style="--i:6" onclick="ir('despesas')">🧾 Despesas mensais</button>
+    <button data-t="config" style="--i:7" onclick="ir('config')">⚙️ Config</button>
+  </div>
+</header>
+<div id="app"></div>
+
+<script>
+/* ===== PASSO 2: DADOS E SALVAMENTO =====
+   Tudo fica em "db" e é gravado no localStorage (memória do navegador).
+   Cada cartão/banco/investimento tem um id; os lançamentos guardam esse id. */
+const KEY='araraDindin';
+let db=JSON.parse(localStorage.getItem(KEY)||'null')||{
+  cards:[{id:1,name:'Cartão 1'},{id:2,name:'Cartão 2'},{id:3,name:'Cartão 3'}],   // <- nomes iniciais dos cartões
+  banks:[{id:4,name:'Banco 1'},{id:5,name:'Banco 2'},{id:6,name:'Banco 3'}],       // <- nomes iniciais dos bancos
+  invests:[{id:7,name:'Investimento 1'},{id:8,name:'Investimento 2'},{id:9,name:'Investimento 3'}],
+  exp:[],  // gastos de cartão
+  mov:[],  // movimentos de banco (entrada +, saída -)
+  inv:[],  // movimentos de investimento (aporte +, retirada -)
+  nid:100  // contador para criar ids novos
+};
+db.sal=db.sal||{};db.fix=db.fix||[];   // v2: salário por mês e gastos fixos (garante que dados antigos continuam funcionando)
+/* ===== SINCRONIZAÇÃO (v4): guarda os dados também no seu servidor =====
+   O app continua funcionando sem internet: salva no aparelho e envia quando puder.
+   sy.versao = última versão do servidor que este aparelho conhece. sy.sujo = tem alteração ainda não enviada. */
+const SKEY='araraSync';
+let sy=JSON.parse(localStorage.getItem(SKEY)||'null')||{url:'',token:'',versao:0,sujo:false,hora:'',msg:''};
+const syGrava=()=>localStorage.setItem(SKEY,JSON.stringify(sy));
+let syTimer=null,syOcupado=false,syMod=0;
+const syOn=()=>!!(sy.url&&sy.token);
+const syHora=()=>new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+const syVazio=()=>!db.exp.length&&!db.mov.length&&!db.inv.length&&!db.fix.length&&!Object.keys(db.sal).length;
+function syMsg(m){sy.msg=m;syGrava();if(typeof tab!=='undefined'&&tab=='config')render()}
+async function syApi(metodo,corpo){
+  const r=await fetch(sy.url.replace(/\/+$/,'')+'/api/dados',{method:metodo,
+    headers:{'Authorization':'Bearer '+sy.token,'Content-Type':'application/json'},body:corpo?JSON.stringify(corpo):undefined});
+  if(r.status==401)throw new Error('Token incorreto');
+  return {status:r.status,j:await r.json().catch(()=>({}))};
+}
+function syAgendar(){ // chamado a cada save(): envia 1,5 s depois da última alteração
+  if(!syOn())return;
+  sy.sujo=true;syMod++;syGrava();
+  clearTimeout(syTimer);syTimer=setTimeout(syEnviar,1500);
+}
+async function syEnviar(){
+  if(!syOn()||syOcupado||!navigator.onLine)return;
+  syOcupado=true;const mod=syMod;
+  try{
+    const {status,j}=await syApi('PUT',{versao:sy.versao,db});
+    if(status==200){sy.versao=j.versao;if(mod==syMod){sy.sujo=false;sy.hora=syHora()}syMsg('Sincronizado')}
+    else if(status==409){syOcupado=false;await syPuxar();return}
+    else syMsg('Erro '+status);
+  }catch(e){syMsg(e.message=='Token incorreto'?e.message:'Sem conexão: envia depois')}
+  syOcupado=false;
+}
+async function syPuxar(){
+  if(!syOn()||syOcupado||!navigator.onLine)return;
+  try{
+    const {status,j}=await syApi('GET');
+    if(status!=200)return syMsg('Erro '+status);
+    if(!j.db){sy.versao=j.versao||0;return syEnviar()}              // servidor vazio: sobe os dados daqui
+    if(j.versao>sy.versao){                                          // servidor tem novidade
+      if((sy.sujo||sy.versao==0)&&!(sy.versao==0&&!sy.sujo&&syVazio())){
+        if(!confirm('Há dados diferentes neste aparelho e no servidor.\n\nOK = usar os do SERVIDOR (descarta o que ainda não foi enviado daqui).\nCancelar = manter os DESTE APARELHO e substituir o servidor.')){
+          sy.versao=j.versao;syGrava();return syEnviar()}
+      }
+      db=j.db;db.sal=db.sal||{};db.fix=db.fix||[];
+      localStorage.setItem(KEY,JSON.stringify(db));
+      sy.versao=j.versao;sy.sujo=false;sy.hora=syHora();syMsg('Sincronizado');render();
+    }else if(sy.sujo)return syEnviar();
+    else{sy.hora=syHora();syMsg('Sincronizado')}
+  }catch(e){syMsg(e.message=='Token incorreto'?e.message:'Sem conexão')}
+}
+function syConectar(){sy.url=$('#sy-u').value.trim();sy.token=$('#sy-t').value.trim();sy.versao=0;sy.sujo=false;syGrava();syMsg('Conectando...');syPuxar()}
+function syDesconectar(){if(confirm('Desconectar do servidor? Os dados continuam neste aparelho.')){sy={url:'',token:'',versao:0,sujo:false,hora:'',msg:''};syGrava();render()}}
+function vSync(){return `<div class="card"><h3>☁️ Sincronização</h3>
+  <input id="sy-u" placeholder="Endereço do servidor (https://...)" value="${esc(sy.url)}">
+  <input id="sy-t" type="password" placeholder="Token" value="${esc(sy.token)}">
+  <div class="g2"><button onclick="syConectar()">${syOn()?'Reconectar':'Conectar'}</button><button onclick="syPuxar()">Sincronizar agora</button></div>
+  ${syOn()?'<button onclick="syDesconectar()">Desconectar</button>':''}
+  <div class="mut">${syOn()?(sy.sujo?'⏳ Alterações a enviar. ':'')+(sy.msg||'')+(sy.hora?' às '+sy.hora:''):'Não conectado. Veja o LEIA-ME para criar o servidor.'}</div></div>`}
+const save=()=>{localStorage.setItem(KEY,JSON.stringify(db));syAgendar()};
+/* Despesas mensais (v3): lista inicial vinda da sua planilha. cat 'ess' = essenciais, 'nao' = não essenciais.
+   Cada item: [nome, valor médio]. Isto só vale na 1ª vez; depois você edita na aba Despesas mensais. */
+if(!db.desp){
+  const S=(c,l)=>l.map(([name,value=0])=>({id:db.nid++,name,cat:c,value}));
+  db.desp=[...S('ess',[['Moradia (aluguel/financiamento)',950],['Condomínio'],['Supermercado'],['Água',80],['Luz'],['Gás'],['IPTU'],
+    ['Plano de saúde'],['Seguro de vida'],['Investimentos',300],['Academia',200],['Outras essenciais']]),
+    ...S('nao',[['Cartão de crédito',1000],['Combustível',250],['Farmácia'],['Animais'],['Imprevistos'],['Transporte (ônibus/trem/Uber)'],
+    ['Veículo (carro/moto/financiamento)'],['Internet residencial',300],['Netflix/Amazon/Net',15],['Padaria/feira'],['Saídas/cinema/lazer'],
+    ['Salão/manicure/depilação',110],['Tarifas bancárias'],['Telefonia/celular',60],['Outras 01 (IPVA, seguro...)'],['Outras 02 (cursos...)'],['Outras 03 (diversos)']])];
+  save();
+}
+/* Lista inicial da aba Despesas (copiada da sua planilha). Formato: ['ess' ou 'nao', 'Nome', valor médio]
+   ess = Essenciais, nao = Não essenciais. Só vale para quem abre o app pela primeira vez ou ainda não tem a aba. */
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist(); // pede ao navegador para não apagar os dados
+
+/* ===== PASSO 3: FUNÇÕES AUXILIARES ===== */
+const $=s=>document.querySelector(s);
+const R=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});  // 1234.5 -> R$ 1.234,50
+const hoje=()=>new Date().toISOString().slice(0,10);
+const mi=m=>{const [y,mo]=m.split('-');return y*12+ +mo-1};              // "2026-11" -> número de meses (para somar/subtrair)
+const nome=(l,id)=>(db[l].find(x=>x.id==id)||{name:'?'}).name;
+const soma=a=>a.reduce((s,x)=>s+x,0);
+let tab='resumo', month=hoje().slice(0,7), sel={};                       // sel = lembra o cartão/banco escolhido no formulário
+const menu=o=>$('#menu').classList.toggle('open',o);   // sem valor: abre/fecha; true/false: força
+const ir=t=>{tab=t;menu(false);scrollTo(0,0);render()};
+const esc=t=>String(t).replace(/"/g,'&quot;');
+const sh=(m,n)=>{const x=mi(m)+n;return `${Math.floor(x/12)}-${String(x%12+1).padStart(2,'0')}`}; // soma n meses a "2026-11"
+const mover=n=>{month=sh(month,n);render()};
+const opts=(l,k)=>db[l].map(x=>`<option value="${x.id}" ${sel[k]==x.id?'selected':''}>${x.name}</option>`).join('');
+
+/* ===== PASSO 4: REGRA DO À VISTA / A PRAZO (o coração do app) =====
+   Para o mês pedido (m), calcula quantos meses se passaram desde a compra (k).
+   - À vista: n=1 parcela -> só aparece quando k=0 (mês da compra).
+   - A prazo: n=parcelas -> aparece nos meses k=0 até k=n-1, valor = total/n.
+   Para mudar a regra (ex.: só começar a cobrar no mês seguinte), mude "k" aqui. */
+function cobrancas(m){
+  return db.exp.flatMap(e=>{
+    const k=mi(m)-mi(e.date.slice(0,7));
+    const n=e.type==='prazo'?e.parcels:1;
+    if(k<0||k>=n)return [];
+    return [{e,v:e.total/n,lbl:n>1?` (${k+1}/${n})`:''}];
+  });
+}
+/* ===== PASSO 4B: GASTOS FIXOS, SALÁRIO E GRÁFICOS ===== */
+// Fixo vale para todo mês entre "start" e "end" (end vazio = para sempre)
+const fixosDoMes=m=>db.fix.filter(f=>mi(m)>=mi(f.start)&&(!f.end||mi(m)<=mi(f.end)));
+// Gasto total do mês = parcelas/compras dos cartões + fixos
+const gastoMes=m=>soma(cobrancas(m).map(x=>x.v))+soma(fixosDoMes(m).map(f=>f.value));
+// Salário: campos da sua planilha. Para criar um campo novo, veja o LEIA-ME.
+const CAMPOS=[['base','Salário'],['insal','Insalubridade'],['vt','VT'],['inss','INSS'],['ir','IR']];
+const calcSal=s=>{const b=s.base+s.insal,d=s.vt+s.inss+s.ir;return{b,d,l:b-d}};   // bruto, descontos, líquido
+function salMes(m){ // usa o salário salvo no mês; se não houver, copia o último mês salvo antes dele
+  if(db.sal[m])return db.sal[m];
+  const ks=Object.keys(db.sal).filter(k=>k<m).sort();
+  return ks.length?db.sal[ks.pop()]:{base:0,insal:0,vt:0,inss:0,ir:0};
+}
+// Gráfico de barras simples (sem biblioteca, funciona offline): recebe [[nome,valor],...]
+const barras=it=>{const mx=Math.max(...it.map(x=>x[1]),1);
+  return it.map(([n,v])=>`<div style="margin:6px 0"><div class="row" style="border:0;padding:0"><span>${n}</span><b>${R(v)}</b></div><div class="bar" style="width:${v/mx*100}%"></div></div>`).join('')};
+
+/* Saldo de bancos/investimentos: "do mês" e "acumulado até o mês" */
+const doMes=(d,fk,id)=>soma(db[d].filter(x=>x[fk]==id&&x.date.slice(0,7)==month).map(x=>x.value));
+const acum=(d,fk,id)=>soma(db[d].filter(x=>x[fk]==id&&x.date.slice(0,7)<=month).map(x=>x.value));
+
+/* ===== PASSO 5: TELAS (cada uma devolve HTML) ===== */
+function render(){
+  $('#mes').textContent=new Date(month+'-15').toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+  $('#app').innerHTML={resumo:vResumo,cartoes:vCartoes,bancos:()=>vMov('bancos'),invest:()=>vMov('invest'),salario:vSalario,despesas:vDespesas,fixos:vFixos,config:vConfig}[tab]();
+  document.querySelectorAll('#menu button').forEach(b=>{const on=b.dataset.t==tab;b.classList.toggle('on',on);if(on)$('#tn').textContent=b.textContent});
+}
+
+// --- Resumo mensal: visão geral, totais por cartão/banco/investimento e gráficos ---
+function vResumo(){
+  const c=cobrancas(month),fx=fixosDoMes(month),total=gastoMes(month),s=calcSal(salMes(month));
+  const tc=db.cards.map(x=>[x.name,soma(c.filter(y=>y.e.cardId==x.id).map(y=>y.v))+soma(fx.filter(f=>f.cardId==x.id).map(f=>f.value))]);
+  const semC=soma(fx.filter(f=>!f.cardId).map(f=>f.value));
+  const linha=(n,v,cls)=>`<div class="row"><span>${n}</span><b class="${cls}">${R(v)}</b></div>`;
+  return `<div class="card"><h3>💰 Visão do mês</h3>${linha('Salário líquido',s.l,'pos')}${linha('Total de gastos',-total,'neg')}${linha('Sobra',s.l-total,s.l-total<0?'neg':'pos')}</div>
+  <div class="card"><h3>🧾 Despesas planejadas (média)</h3>${linha('Essenciais',-soma(db.desp.filter(d=>d.cat=='ess').map(d=>d.value)),'neg')}${linha('Não essenciais',-soma(db.desp.filter(d=>d.cat=='nao').map(d=>d.value)),'neg')}${linha('Total planejado',-soma(db.desp.map(d=>d.value)),'neg')}</div>
+  <div class="card"><h3>💳 Gasto nos cartões</h3>${tc.map(([n,v])=>linha(n,-v,'neg')).join('')}
+    ${semC?linha('Fixos sem cartão',-semC,'neg'):''}${linha('Total',-total,'neg')}</div>
+  <div class="card"><h3>🏦 Bancos (movimento do mês)</h3>${db.banks.map(b=>{const v=doMes('mov','bankId',b.id);
+    return linha(b.name,v,v<0?'neg':'pos')+`<div class="mut">Saldo acumulado: ${R(acum('mov','bankId',b.id))}</div>`}).join('')}</div>
+  <div class="card"><h3>📈 Investimentos</h3>${db.invests.map(b=>{const v=doMes('inv','invId',b.id);
+    return linha(b.name,v,v<0?'neg':'pos')+`<div class="mut">Total investido: ${R(acum('inv','invId',b.id))}</div>`}).join('')}</div>
+  <div class="card"><h3>📊 Gasto por cartão (mês)</h3>${barras(tc)}</div>
+  <div class="card"><h3>📊 Gastos dos últimos 6 meses</h3>${barras([5,4,3,2,1,0].map(i=>{const m=sh(month,-i);   /* troque 6 meses: veja LEIA-ME */
+    return [new Date(m+'-15').toLocaleDateString('pt-BR',{month:'short',year:'2-digit'}),gastoMes(m)]}))}</div>`;
+}
+
+// --- Cartões: formulário + lista do mês ---
+function vCartoes(){
+  const c=cobrancas(month),fx=fixosDoMes(month).filter(f=>f.cardId>0);   // fixos ligados a cartões também entram aqui
+  return `<div class="card"><h3>Novo gasto no cartão</h3>
+    <select onchange="sel.c=this.value">${opts('cards','c')}</select>
+    <input id="c-x" placeholder="Descrição (ex.: Amazon)">
+    <input id="c-v" inputmode="decimal" placeholder="Valor TOTAL da compra (ex.: 120,50)">
+    <div class="g2"><input id="c-d" type="date" value="${hoje()}">
+    <select id="c-t"><option value="vista">À vista</option><option value="prazo">A prazo</option></select></div>
+    <input id="c-p" type="number" min="2" placeholder="Nº de parcelas (só se for a prazo)">
+    <button onclick="addGasto()">Adicionar</button></div>
+  <div class="card"><h3>Gastos do mês</h3>${(c.length||fx.length)?c.map(({e,v,lbl})=>`<div class="row">
+    <span>${e.date.slice(8)}/${e.date.slice(5,7)} · ${e.desc}${lbl}<br><span class="mut">${nome('cards',e.cardId)}</span></span>
+    <span><b class="neg">${R(-v)}</b><button class="x" onclick="delGasto(${e.id})">✕</button></span></div>`).join('')+fx.map(f=>`<div class="row"><span>Fixo · ${f.desc}<br><span class="mut">${nome('cards',f.cardId)}</span></span><b class="neg">${R(-f.value)}</b></div>`).join(''):'<span class="mut">Nada neste mês.</span>'}
+    <div class="row"><b>Total</b><b class="neg">${R(-soma(c.map(x=>x.v))-soma(fx.map(f=>f.value)))}</b></div></div>`;
+}
+function addGasto(){
+  const v=parseFloat($('#c-v').value.replace(',','.')),t=$('#c-t').value;
+  if(!v||!$('#c-d').value)return alert('Preencha valor e data');
+  db.exp.push({id:db.nid++,cardId:+(sel.c||db.cards[0].id),desc:$('#c-x').value||'Gasto',total:v,date:$('#c-d').value,
+    type:t,parcels:t=='prazo'?Math.max(2,+$('#c-p').value||2):1});
+  save();render();
+}
+const delGasto=id=>{if(confirm('Apagar esta compra (todas as parcelas)?')){db.exp=db.exp.filter(e=>e.id!=id);save();render()}};
+
+// --- Bancos e Investimentos usam a MESMA tela; K diz o que muda em cada uma ---
+const K={bancos:{l:'banks',d:'mov',fk:'bankId',t:['Entrada','Saída'],ti:'Bancos'},
+         invest:{l:'invests',d:'inv',fk:'invId',t:['Aporte','Retirada'],ti:'Investimentos'}};
+function vMov(k){
+  const c=K[k],it=db[c.d].filter(x=>x.date.slice(0,7)==month).sort((a,b)=>a.date<b.date?-1:1);
+  return `<div class="card"><h3>Novo lançamento – ${c.ti}</h3>
+    <select onchange="sel.${k}=this.value">${opts(c.l,k)}</select>
+    <input id="${k}-x" placeholder="Descrição">
+    <input id="${k}-v" inputmode="decimal" placeholder="Valor (ex.: 500,00)">
+    <div class="g2"><input id="${k}-d" type="date" value="${hoje()}">
+    <select id="${k}-t"><option value="1">${c.t[0]}</option><option value="-1">${c.t[1]}</option></select></div>
+    <button onclick="addMov('${k}')">Adicionar</button></div>
+  <div class="card"><h3>Lançamentos do mês</h3>${it.length?it.map(x=>`<div class="row">
+    <span>${x.date.slice(8)}/${x.date.slice(5,7)} · ${x.desc}<br><span class="mut">${nome(c.l,x[c.fk])}</span></span>
+    <span><b class="${x.value<0?'neg':'pos'}">${R(x.value)}</b><button class="x" onclick="delMov('${k}',${x.id})">✕</button></span></div>`).join(''):'<span class="mut">Nada neste mês.</span>'}</div>`;
+}
+function addMov(k){
+  const c=K[k],v=parseFloat($(`#${k}-v`).value.replace(',','.'));
+  if(!v||!$(`#${k}-d`).value)return alert('Preencha valor e data');
+  db[c.d].push({id:db.nid++,[c.fk]:+(sel[k]||db[c.l][0].id),desc:$(`#${k}-x`).value||c.ti,
+    value:Math.abs(v)*$(`#${k}-t`).value,date:$(`#${k}-d`).value});      // saída/retirada vira valor negativo
+  save();render();
+}
+const delMov=(k,id)=>{db[K[k].d]=db[K[k].d].filter(x=>x.id!=id);save();render()};
+
+// --- Salário: preenche os campos do mês e o app calcula bruto, descontos e líquido ---
+function vSalario(){
+  const s=salMes(month),t=calcSal(s),f=v=>String(v).replace('.',',');
+  const L=(n,v,c)=>`<div class="row"><span>${n}</span><b class="${c||''}">${R(v)}</b></div>`;
+  return `<div class="card"><h3>Salário do mês</h3>${CAMPOS.map(([k,n])=>`<label class="mut">${n}</label><input id="s-${k}" inputmode="decimal" value="${f(s[k])}">`).join('')}
+    <button onclick="salvarSal()">Salvar</button><div class="mut">Mês sem valor salvo copia o último mês salvo.</div></div>
+  <div class="card"><h3>Cálculo</h3>${L('Salário bruto',t.b)}${L('Total de descontos',-t.d,'neg')}${L('Salário líquido',t.l,'pos')}</div>`;
+}
+function salvarSal(){const s={};CAMPOS.forEach(([k])=>s[k]=parseFloat($('#s-'+k).value.replace(',','.'))||0);db.sal[month]=s;save();render()}
+
+// --- Fixos: gastos que se repetem todo mês (aluguel, academia, assinaturas) ---
+function vFixos(){
+  return `<div class="card"><h3>Novo gasto fixo mensal</h3>
+    <input id="f-x" placeholder="Descrição (ex.: Aluguel)">
+    <input id="f-v" inputmode="decimal" placeholder="Valor por mês">
+    <select id="f-c"><option value="0">Sem cartão (débito/boleto)</option>${db.cards.map(x=>`<option value="${x.id}">${x.name}</option>`).join('')}</select>
+    <label class="mut">Começa em</label><input id="f-s" type="month" value="${month}">
+    <label class="mut">Termina em (opcional)</label><input id="f-e" type="month">
+    <button onclick="addFixo()">Adicionar</button></div>
+  <div class="card"><h3>Fixos cadastrados</h3>${db.fix.length?db.fix.map(f=>`<div class="row"><span>${f.desc}<br><span class="mut">${f.cardId?nome('cards',f.cardId):'Sem cartão'} · desde ${f.start}${f.end?' até '+f.end:''}</span></span>
+    <span><b class="neg">${R(-f.value)}</b><button class="x" onclick="delFixo(${f.id})">✕</button></span></div>`).join(''):'<span class="mut">Nenhum.</span>'}</div>`;
+}
+function addFixo(){
+  const v=parseFloat($('#f-v').value.replace(',','.'));
+  if(!v||!$('#f-s').value)return alert('Preencha valor e mês inicial');
+  db.fix.push({id:db.nid++,desc:$('#f-x').value||'Fixo',value:v,cardId:+$('#f-c').value,start:$('#f-s').value,end:$('#f-e').value});save();render();
+}
+const delFixo=id=>{if(confirm('Apagar este gasto fixo de todos os meses?')){db.fix=db.fix.filter(f=>f.id!=id);save();render()}};
+
+// --- Despesas mensais: orçamento com valor médio de cada despesa (como na sua planilha) ---
+function vDespesas(){
+  const f=v=>String(v).replace('.',',');
+  const tot=c=>soma(db.desp.filter(d=>d.cat==c).map(d=>d.value));
+  const bloco=(c,t)=>`<div class="card"><h3>${t}</h3>${db.desp.filter(d=>d.cat==c).map(d=>`<div class="row" style="align-items:center">
+      <input style="flex:2" value="${esc(d.name)}" onchange="editDesp(${d.id},'name',this.value)">
+      <input style="text-align:right" inputmode="decimal" value="${f(d.value)}" onchange="editDesp(${d.id},'value',this.value)">
+      <button class="x" onclick="delDesp(${d.id})">✕</button></div>`).join('')}
+    <div class="row"><b>Total</b><b>${R(tot(c))}</b></div>
+    <div class="g2"><input id="d-x-${c}" placeholder="Nova despesa (ex.: Luz)"><input id="d-v-${c}" inputmode="decimal" placeholder="Valor médio"></div>
+    <button onclick="addDesp('${c}')">Adicionar</button></div>`;
+  return bloco('ess','✅ Essenciais')+bloco('nao','🛍️ Não essenciais')+
+  `<div class="card"><h3>Totais</h3><div class="row"><span>Despesas essenciais</span><b>${R(tot('ess'))}</b></div>
+   <div class="row"><span>Despesas não essenciais</span><b>${R(tot('nao'))}</b></div>
+   <div class="row"><span>Total geral de despesas</span><b>${R(tot('ess')+tot('nao'))}</b></div></div>`;
+}
+function editDesp(id,k,v){const d=db.desp.find(x=>x.id==id);d[k]=k=='value'?(parseFloat(String(v).replace(',','.'))||0):v;save();render()}
+const delDesp=id=>{if(confirm('Excluir esta despesa?')){db.desp=db.desp.filter(d=>d.id!=id);save();render()}};
+function addDesp(c){
+  const n=$('#d-x-'+c).value.trim();if(!n)return alert('Digite o nome da despesa');
+  db.desp.push({id:db.nid++,name:n,cat:c,value:parseFloat($('#d-v-'+c).value.replace(',','.'))||0});save();render();
+}
+
+// --- Config: nomear/adicionar/remover cartões, bancos, investimentos + backup ---
+function vConfig(){
+  const bloco=(l,t)=>`<div class="card"><h3>${t}</h3>${db[l].map(x=>`<div class="row">
+    <input value="${x.name}" onchange="renomear('${l}',${x.id},this.value)">
+    <button class="x" onclick="remover('${l}',${x.id})">✕</button></div>`).join('')}
+    <div class="g2"><input id="n-${l}" placeholder="Novo nome"><button onclick="novo('${l}')">Adicionar</button></div></div>`;
+  return bloco('cards','💳 Cartões')+bloco('banks','🏦 Bancos')+bloco('invests','📈 Investimentos')+
+  `<div class="card"><h3>💾 Backup (para levar os dados do celular ao PC)</h3>
+    <button onclick="exportar()">Baixar backup</button>
+    <input type="file" accept=".json" onchange="importar(this.files[0])"></div>`+vSync();
+}
+const renomear=(l,id,v)=>{db[l].find(x=>x.id==id).name=v;save()};
+const novo=l=>{const v=$('#n-'+l).value.trim();if(v){db[l].push({id:db.nid++,name:v});save();render()}};
+function remover(l,id){
+  const uso={cards:['exp','cardId'],banks:['mov','bankId'],invests:['inv','invId']}[l];
+  if(db[uso[0]].some(x=>x[uso[1]]==id)||(l=='cards'&&db.fix.some(f=>f.cardId==id)))return alert('Há lançamentos nele. Renomeie em vez de apagar.');
+  db[l]=db[l].filter(x=>x.id!=id);save();render();
+}
+function exportar(){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));
+  a.download='arara-dindin-backup.json';a.click();
+}
+function importar(f){
+  if(!f)return;const r=new FileReader();
+  r.onload=()=>{if(confirm('Isso substitui os dados deste aparelho. Continuar?')){db=JSON.parse(r.result);save();render()}};
+  r.readAsText(f);
+}
+
+/* ===== PASSO 5B: TELA DE ABERTURA =====
+   SPLASH_MS = quanto tempo a imagem splash.jpg fica na tela (em milissegundos: 2000 = 2 segundos). */
+const SPLASH_MS=2000;
+setTimeout(()=>$('#splash').classList.add('off'),SPLASH_MS);
+
+/* ===== PASSO 6: INSTALAÇÃO (PWA) ===== */
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
+$('#app').addEventListener('click',()=>menu(false));   // tocar fora do menu fecha
+render();
+/* Sincronização: ao abrir, ao voltar para o app, ao voltar a internet e a cada 60 s com o app aberto */
+document.addEventListener('visibilitychange',()=>{document.visibilityState=='visible'?syPuxar():syEnviar()});
+addEventListener('online',syPuxar);
+setInterval(()=>{if(document.visibilityState=='visible')syPuxar()},60000);
+syPuxar();
+</script>
+</body>
+</html>
