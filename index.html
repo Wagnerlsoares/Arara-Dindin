@@ -77,66 +77,7 @@ let db=JSON.parse(localStorage.getItem(KEY)||'null')||{
   nid:100  // contador para criar ids novos
 };
 db.sal=db.sal||{};db.fix=db.fix||[];   // v2: salário por mês e gastos fixos (garante que dados antigos continuam funcionando)
-/* ===== SINCRONIZAÇÃO (v4): guarda os dados também no seu servidor =====
-   O app continua funcionando sem internet: salva no aparelho e envia quando puder.
-   sy.versao = última versão do servidor que este aparelho conhece. sy.sujo = tem alteração ainda não enviada. */
-const SKEY='araraSync';
-let sy=JSON.parse(localStorage.getItem(SKEY)||'null')||{url:'',token:'',versao:0,sujo:false,hora:'',msg:''};
-const syGrava=()=>localStorage.setItem(SKEY,JSON.stringify(sy));
-let syTimer=null,syOcupado=false,syMod=0;
-const syOn=()=>!!(sy.url&&sy.token);
-const syHora=()=>new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
-const syVazio=()=>!db.exp.length&&!db.mov.length&&!db.inv.length&&!db.fix.length&&!Object.keys(db.sal).length;
-function syMsg(m){sy.msg=m;syGrava();if(typeof tab!=='undefined'&&tab=='config')render()}
-async function syApi(metodo,corpo){
-  const r=await fetch(sy.url.replace(/\/+$/,'')+'/api/dados',{method:metodo,
-    headers:{'Authorization':'Bearer '+sy.token,'Content-Type':'application/json'},body:corpo?JSON.stringify(corpo):undefined});
-  if(r.status==401)throw new Error('Token incorreto');
-  return {status:r.status,j:await r.json().catch(()=>({}))};
-}
-function syAgendar(){ // chamado a cada save(): envia 1,5 s depois da última alteração
-  if(!syOn())return;
-  sy.sujo=true;syMod++;syGrava();
-  clearTimeout(syTimer);syTimer=setTimeout(syEnviar,1500);
-}
-async function syEnviar(){
-  if(!syOn()||syOcupado||!navigator.onLine)return;
-  syOcupado=true;const mod=syMod;
-  try{
-    const {status,j}=await syApi('PUT',{versao:sy.versao,db});
-    if(status==200){sy.versao=j.versao;if(mod==syMod){sy.sujo=false;sy.hora=syHora()}syMsg('Sincronizado')}
-    else if(status==409){syOcupado=false;await syPuxar();return}
-    else syMsg('Erro '+status);
-  }catch(e){syMsg(e.message=='Token incorreto'?e.message:'Sem conexão: envia depois')}
-  syOcupado=false;
-}
-async function syPuxar(){
-  if(!syOn()||syOcupado||!navigator.onLine)return;
-  try{
-    const {status,j}=await syApi('GET');
-    if(status!=200)return syMsg('Erro '+status);
-    if(!j.db){sy.versao=j.versao||0;return syEnviar()}              // servidor vazio: sobe os dados daqui
-    if(j.versao>sy.versao){                                          // servidor tem novidade
-      if((sy.sujo||sy.versao==0)&&!(sy.versao==0&&!sy.sujo&&syVazio())){
-        if(!confirm('Há dados diferentes neste aparelho e no servidor.\n\nOK = usar os do SERVIDOR (descarta o que ainda não foi enviado daqui).\nCancelar = manter os DESTE APARELHO e substituir o servidor.')){
-          sy.versao=j.versao;syGrava();return syEnviar()}
-      }
-      db=j.db;db.sal=db.sal||{};db.fix=db.fix||[];
-      localStorage.setItem(KEY,JSON.stringify(db));
-      sy.versao=j.versao;sy.sujo=false;sy.hora=syHora();syMsg('Sincronizado');render();
-    }else if(sy.sujo)return syEnviar();
-    else{sy.hora=syHora();syMsg('Sincronizado')}
-  }catch(e){syMsg(e.message=='Token incorreto'?e.message:'Sem conexão')}
-}
-function syConectar(){sy.url=$('#sy-u').value.trim();sy.token=$('#sy-t').value.trim();sy.versao=0;sy.sujo=false;syGrava();syMsg('Conectando...');syPuxar()}
-function syDesconectar(){if(confirm('Desconectar do servidor? Os dados continuam neste aparelho.')){sy={url:'',token:'',versao:0,sujo:false,hora:'',msg:''};syGrava();render()}}
-function vSync(){return `<div class="card"><h3>☁️ Sincronização</h3>
-  <input id="sy-u" placeholder="Endereço do servidor (https://...)" value="${esc(sy.url)}">
-  <input id="sy-t" type="password" placeholder="Token" value="${esc(sy.token)}">
-  <div class="g2"><button onclick="syConectar()">${syOn()?'Reconectar':'Conectar'}</button><button onclick="syPuxar()">Sincronizar agora</button></div>
-  ${syOn()?'<button onclick="syDesconectar()">Desconectar</button>':''}
-  <div class="mut">${syOn()?(sy.sujo?'⏳ Alterações a enviar. ':'')+(sy.msg||'')+(sy.hora?' às '+sy.hora:''):'Não conectado. Veja o LEIA-ME para criar o servidor.'}</div></div>`}
-const save=()=>{localStorage.setItem(KEY,JSON.stringify(db));syAgendar()};
+const save=()=>localStorage.setItem(KEY,JSON.stringify(db));
 /* Despesas mensais (v3): lista inicial vinda da sua planilha. cat 'ess' = essenciais, 'nao' = não essenciais.
    Cada item: [nome, valor médio]. Isto só vale na 1ª vez; depois você edita na aba Despesas mensais. */
 if(!db.desp){
@@ -230,6 +171,19 @@ function vResumo(){
 // --- Cartões: formulário + lista do mês ---
 function vCartoes(){
   const c=cobrancas(month),fx=fixosDoMes(month).filter(f=>f.cardId>0);   // fixos ligados a cartões também entram aqui
+  const lista=db.cards.filter(k=>!sel.f||sel.f==k.id);                   // sel.f = cartão escolhido em "Mostrar" (vazio = todos)
+  // total de um cartão = compras/parcelas do mês + fixos dele
+  const totDe=k=>soma(c.filter(x=>x.e.cardId==k.id).map(x=>x.v))+soma(fx.filter(f=>f.cardId==k.id).map(f=>f.value));
+  // UM bloco (caixa) para cada cartão, com as despesas dele e o total dele
+  const blocos=lista.map(k=>{
+    const cs=c.filter(x=>x.e.cardId==k.id).sort((a,b)=>a.e.date<b.e.date?-1:1),fs=fx.filter(f=>f.cardId==k.id);
+    if(!cs.length&&!fs.length)return '';                                  // cartão sem gasto no mês não aparece
+    return `<div class="card"><h3>💳 ${k.name}</h3>${cs.map(({e,v,lbl})=>`<div class="row">
+      <span>${e.date.slice(8)}/${e.date.slice(5,7)} · ${e.desc}${lbl}</span>
+      <span><b class="neg">${R(-v)}</b><button class="x" onclick="delGasto(${e.id})">✕</button></span></div>`).join('')}
+      ${fs.map(f=>`<div class="row"><span>Fixo · ${f.desc}</span><b class="neg">${R(-f.value)}</b></div>`).join('')}
+      <div class="row"><b>Total ${k.name}</b><b class="neg">${R(-totDe(k))}</b></div></div>`;
+  }).join('');
   return `<div class="card"><h3>Novo gasto no cartão</h3>
     <select onchange="sel.c=this.value">${opts('cards','c')}</select>
     <input id="c-x" placeholder="Descrição (ex.: Amazon)">
@@ -238,10 +192,10 @@ function vCartoes(){
     <select id="c-t"><option value="vista">À vista</option><option value="prazo">A prazo</option></select></div>
     <input id="c-p" type="number" min="2" placeholder="Nº de parcelas (só se for a prazo)">
     <button onclick="addGasto()">Adicionar</button></div>
-  <div class="card"><h3>Gastos do mês</h3>${(c.length||fx.length)?c.map(({e,v,lbl})=>`<div class="row">
-    <span>${e.date.slice(8)}/${e.date.slice(5,7)} · ${e.desc}${lbl}<br><span class="mut">${nome('cards',e.cardId)}</span></span>
-    <span><b class="neg">${R(-v)}</b><button class="x" onclick="delGasto(${e.id})">✕</button></span></div>`).join('')+fx.map(f=>`<div class="row"><span>Fixo · ${f.desc}<br><span class="mut">${nome('cards',f.cardId)}</span></span><b class="neg">${R(-f.value)}</b></div>`).join(''):'<span class="mut">Nada neste mês.</span>'}
-    <div class="row"><b>Total</b><b class="neg">${R(-soma(c.map(x=>x.v))-soma(fx.map(f=>f.value)))}</b></div></div>`;
+  <div class="card"><label class="mut">Mostrar</label>
+    <select onchange="sel.f=this.value;render()"><option value="">Todos os cartões</option>${db.cards.map(k=>`<option value="${k.id}" ${sel.f==k.id?'selected':''}>${k.name}</option>`).join('')}</select></div>
+  ${blocos||'<div class="card"><span class="mut">Nada neste mês.</span></div>'}
+  <div class="card"><div class="row"><b>Total ${sel.f?'do cartão':'dos cartões'}</b><b class="neg">${R(-soma(lista.map(totDe)))}</b></div></div>`;
 }
 function addGasto(){
   const v=parseFloat($('#c-v').value.replace(',','.')),t=$('#c-t').value;
@@ -338,7 +292,7 @@ function vConfig(){
   return bloco('cards','💳 Cartões')+bloco('banks','🏦 Bancos')+bloco('invests','📈 Investimentos')+
   `<div class="card"><h3>💾 Backup (para levar os dados do celular ao PC)</h3>
     <button onclick="exportar()">Baixar backup</button>
-    <input type="file" accept=".json" onchange="importar(this.files[0])"></div>`+vSync();
+    <input type="file" accept=".json" onchange="importar(this.files[0])"></div>`;
 }
 const renomear=(l,id,v)=>{db[l].find(x=>x.id==id).name=v;save()};
 const novo=l=>{const v=$('#n-'+l).value.trim();if(v){db[l].push({id:db.nid++,name:v});save();render()}};
@@ -367,11 +321,6 @@ setTimeout(()=>$('#splash').classList.add('off'),SPLASH_MS);
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
 $('#app').addEventListener('click',()=>menu(false));   // tocar fora do menu fecha
 render();
-/* Sincronização: ao abrir, ao voltar para o app, ao voltar a internet e a cada 60 s com o app aberto */
-document.addEventListener('visibilitychange',()=>{document.visibilityState=='visible'?syPuxar():syEnviar()});
-addEventListener('online',syPuxar);
-setInterval(()=>{if(document.visibilityState=='visible')syPuxar()},60000);
-syPuxar();
 </script>
 </body>
 </html>
