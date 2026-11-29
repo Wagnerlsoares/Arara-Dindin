@@ -32,6 +32,31 @@ Use as setas ‹ › para trocar de mês.
 - **Mudar a ordem das despesas dentro do cartão:** em `vCartoes`, procure `.sort((a,b)=>a.e.date<b.e.date?-1:1)`. Troque `-1:1` por `1:-1` para a data mais recente primeiro.
 - **Mostrar também os cartões sem gasto:** apague a linha que começa com `if(!cs.length&&!fs.length)return ''`.
 
+## Abas Bancos e Investimentos (separadas por conta)
+- Cada banco (e cada investimento) tem **a sua própria caixa** com os lançamentos do mês, o total do mês e o saldo acumulado. Conta sem lançamento no mês não aparece.
+- Use **Mostrar** para ver só uma conta ou todas. O total no fim acompanha o filtro.
+- As duas abas usam a mesma função (`vMov`), então a mudança vale para as duas.
+- **Data mais recente primeiro:** em `doItem`, troque `-1:1` por `1:-1` no `.sort(...)`.
+- **Mostrar também contas sem lançamento:** apague a linha `if(!ms.length)return '';`.
+- **Mudar o ícone da caixa:** em `vMov`, procure `k=='bancos'?'🏦':'📈'`.
+
+## Editar sem apagar (botão ✏️)
+- Em cada gasto de cartão, lançamento de banco/investimento e gasto fixo há um **✏️**. Toque, altere o que quiser e toque em **Salvar**. O registro continua o mesmo, só muda o conteúdo. **Cancelar** fecha sem mudar nada.
+- Compra a prazo: mudar valor, data ou número de parcelas atualiza todas as parcelas de uma vez.
+- Dá para trocar o cartão, banco ou investimento do lançamento (útil se lançou na conta errada) e transformar Entrada em Saída.
+- **Onde fica no código:** `editar(tipo,id)` monta a janela e `salvarEd()` grava (procure `PASSO 5A`). O objeto `KE` define os textos Entrada/Saída e Aporte/Retirada.
+- **Colocar um campo novo na edição:** em `editar`, acrescente um `<input id="e-meu">` no `h=` do tipo desejado e, em `salvarEd`, inclua `meu:g('meu')` no `Object.assign` do mesmo tipo.
+- **Tirar o botão ✏️ de uma lista:** apague o trecho `<button class="x ed" onclick="editar(...)">✏️</button>` da linha correspondente.
+
+## Saldo inicial automático dos bancos
+- No começo de cada mês, cada banco já mostra o **Saldo inicial**, que é o saldo final do mês anterior. Você não precisa lançar nada para ele passar de um mês para o outro.
+- Cada banco mostra: Saldo inicial, os lançamentos, Movimento do mês e **Saldo final**. O Saldo final de um mês é o Saldo inicial do seguinte.
+- Banco sem lançamento no mês continua aparecendo se tiver saldo anterior. O Resumo também mostra "saldo inicial → saldo final".
+- **Primeiro mês de uso:** lance o saldo que você tem hoje em cada banco como uma **Entrada** com a descrição "Saldo inicial", datada no 1º dia do mês em que começou a usar o app.
+- Se corrigir um lançamento de um mês antigo, os saldos dos meses seguintes se ajustam sozinhos.
+- Investimentos funcionam do mesmo jeito (Total anterior → Total acumulado).
+- **Onde fica no código:** a função `iniMes` (procure `Saldo INICIAL do mês`) soma tudo que foi lançado antes do mês escolhido. Ela é usada em `vMov` e `vResumo`.
+
 ## Tela de abertura (splash)
 Ao abrir, o app mostra `splash.jpg` cobrindo a tela toda por 2 segundos e depois some suavemente.
 - **Trocar a imagem:** crie uma imagem de **1220 x 2712 px** (Xiaomi Redmi Note 14 Pro 5G; no 4G é 1080 x 2400, também funciona) e salve com o nome `splash.jpg`, substituindo o da pasta. Deixe o desenho importante no centro, pois as bordas podem ser cortadas.
