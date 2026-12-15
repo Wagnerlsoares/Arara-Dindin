@@ -48,14 +48,11 @@ Use as setas ‹ › para trocar de mês.
 - **Colocar um campo novo na edição:** em `editar`, acrescente um `<input id="e-meu">` no `h=` do tipo desejado e, em `salvarEd`, inclua `meu:g('meu')` no `Object.assign` do mesmo tipo.
 - **Tirar o botão ✏️ de uma lista:** apague o trecho `<button class="x ed" onclick="editar(...)">✏️</button>` da linha correspondente.
 
-## Saldo inicial automático dos bancos
-- No começo de cada mês, cada banco já mostra o **Saldo inicial**, que é o saldo final do mês anterior. Você não precisa lançar nada para ele passar de um mês para o outro.
-- Cada banco mostra: Saldo inicial, os lançamentos, Movimento do mês e **Saldo final**. O Saldo final de um mês é o Saldo inicial do seguinte.
-- Banco sem lançamento no mês continua aparecendo se tiver saldo anterior. O Resumo também mostra "saldo inicial → saldo final".
-- **Primeiro mês de uso:** lance o saldo que você tem hoje em cada banco como uma **Entrada** com a descrição "Saldo inicial", datada no 1º dia do mês em que começou a usar o app.
-- Se corrigir um lançamento de um mês antigo, os saldos dos meses seguintes se ajustam sozinhos.
-- Investimentos funcionam do mesmo jeito (Total anterior → Total acumulado).
-- **Onde fica no código:** a função `iniMes` (procure `Saldo INICIAL do mês`) soma tudo que foi lançado antes do mês escolhido. Ela é usada em `vMov` e `vResumo`.
+## Bancos: só o movimento do mês
+- Cada banco mostra apenas os **lançamentos do mês escolhido**, o **Movimento do mês** e, no fim da tela, o **Total do mês**. O valor **não** se soma ao do mês anterior.
+- O Resumo mostra, para cada banco, só o movimento do mês.
+- **Investimentos** continuam mostrando "Total anterior" e "Total acumulado", porque investimento é um valor que vai se acumulando. Para o investimento também mostrar só o mês, em `vMov` troque `k=='bancos'?0:iniMes(c.d,c.fk,a.id)` por `0` e apague as linhas `Total anterior` e `Total acumulado`.
+- **Para voltar a puxar o saldo do mês anterior nos bancos:** em `vMov`, troque `k=='bancos'?0:iniMes(c.d,c.fk,a.id)` por `iniMes(c.d,c.fk,a.id)` e mostre de novo as linhas "Saldo inicial" e "Saldo final" (`${k=='bancos'?'':` ... `}` vira só o conteúdo da linha).
 
 ## Data da compra x mês da fatura (Cartões)
 - Ao lançar um gasto, você informa a **data real da compra** e o **Mês da fatura (1ª cobrança)**. A compra aparece (ou começa a ser parcelada) a partir desse mês, não no mês da data.

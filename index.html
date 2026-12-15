@@ -166,7 +166,7 @@ function vResumo(){
   <div class="card"><h3>💳 Gasto nos cartões</h3>${tc.map(([n,v])=>linha(n,-v,'neg')).join('')}
     ${semC?linha('Fixos sem cartão',-semC,'neg'):''}${linha('Total',-total,'neg')}</div>
   <div class="card"><h3>🏦 Bancos (movimento do mês)</h3>${db.banks.map(b=>{const v=doMes('mov','bankId',b.id);
-    return linha(b.name,v,v<0?'neg':'pos')+`<div class="mut">Saldo inicial: ${R(iniMes('mov','bankId',b.id))} → saldo final: ${R(acum('mov','bankId',b.id))}</div>`}).join('')}</div>
+    return linha(b.name,v,v<0?'neg':'pos')}).join('')}</div>
   <div class="card"><h3>📈 Investimentos</h3>${db.invests.map(b=>{const v=doMes('inv','invId',b.id);
     return linha(b.name,v,v<0?'neg':'pos')+`<div class="mut">Total anterior: ${R(iniMes('inv','invId',b.id))} → total acumulado: ${R(acum('inv','invId',b.id))}</div>`}).join('')}</div>
   <div class="card"><h3>📊 Gasto por cartão (mês)</h3>${barras(tc)}</div>
@@ -227,16 +227,16 @@ function vMov(k){   // k = 'bancos' ou 'invest' (a mesma tela serve para os dois
   const doItem=a=>it.filter(x=>x[c.fk]==a.id).sort((p,q)=>p.date<q.date?-1:1);   // lançamentos de UMA conta
   // UM bloco (caixa) para cada banco/investimento, com os lançamentos dele, total do mês e saldo acumulado
   const blocos=lista.map(a=>{
-    const ms=doItem(a),ini=iniMes(c.d,c.fk,a.id);                          // ini = saldo final do mês anterior (automático)
-    if(!ms.length&&!ini)return '';                                           // sem lançamento e sem saldo anterior: não aparece
+    const ms=doItem(a),ini=k=='bancos'?0:iniMes(c.d,c.fk,a.id);              // bancos: só o mês escolhido (ini=0). Investimentos: soma o que veio antes
+    if(!ms.length&&!ini)return '';                                           // sem lançamento (e sem total anterior, nos investimentos): não aparece
     const t=soma(ms.map(x=>x.value));
     return `<div class="card"><h3>${ic} ${a.name}</h3>
-      <div class="row"><span>${k=='bancos'?'Saldo inicial (mês anterior)':'Total anterior'}</span><b>${R(ini)}</b></div>
+      ${k=='bancos'?'':`<div class="row"><span>Total anterior</span><b>${R(ini)}</b></div>`}
       ${ms.map(x=>`<div class="row">
       <span>${x.date.slice(8)}/${x.date.slice(5,7)} · ${x.desc}</span>
       <span><b class="${x.value<0?'neg':'pos'}">${R(x.value)}</b><button class="x ed" onclick="editar('${c.d}',${x.id})">✏️</button><button class="x" onclick="delMov('${k}',${x.id})">✕</button></span></div>`).join('')}
       <div class="row"><span>Movimento do mês</span><b class="${t<0?'neg':'pos'}">${R(t)}</b></div>
-      <div class="row"><b>${k=='bancos'?'Saldo final':'Total acumulado'}</b><b>${R(ini+t)}</b></div></div>`;
+      ${k=='bancos'?'':`<div class="row"><b>Total acumulado</b><b>${R(ini+t)}</b></div>`}</div>`;
   }).join('');
   const tot=soma(lista.map(a=>soma(doItem(a).map(x=>x.value))));
   return `<div class="card"><h3>Novo lançamento – ${c.ti}</h3>
