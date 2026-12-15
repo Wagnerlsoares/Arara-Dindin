@@ -119,7 +119,7 @@ const opts=(l,k)=>db[l].map(x=>`<option value="${x.id}" ${sel[k]==x.id?'selected
    Para mudar a regra (ex.: só começar a cobrar no mês seguinte), mude "k" aqui. */
 function cobrancas(m){
   return db.exp.flatMap(e=>{
-    const k=mi(m)-mi(e.date.slice(0,7));
+    const k=mi(m)-mi(e.bill||e.date.slice(0,7));   // e.bill = mês da 1ª cobrança (fatura); se vazio, é o mês da compra
     const n=e.type==='prazo'?e.parcels:1;
     if(k<0||k>=n)return [];
     return [{e,v:e.total/n,lbl:n>1?` (${k+1}/${n})`:''}];
@@ -185,7 +185,7 @@ function vCartoes(){
     const cs=c.filter(x=>x.e.cardId==k.id).sort((a,b)=>a.e.date<b.e.date?-1:1),fs=fx.filter(f=>f.cardId==k.id);
     if(!cs.length&&!fs.length)return '';                                  // cartão sem gasto no mês não aparece
     return `<div class="card"><h3>💳 ${k.name}</h3>${cs.map(({e,v,lbl})=>`<div class="row">
-      <span>${e.date.slice(8)}/${e.date.slice(5,7)} · ${e.desc}${lbl}</span>
+      <span>${e.date.slice(8)}/${e.date.slice(5,7)} · ${e.desc}${lbl}${e.bill&&e.bill!=e.date.slice(0,7)?`<br><span class="mut">comprado em ${e.date.slice(8)}/${e.date.slice(5,7)} · 1ª cobrança ${e.bill.slice(5)}/${e.bill.slice(0,4)}</span>`:''}</span>
       <span><b class="neg">${R(-v)}</b><button class="x ed" onclick="editar('exp',${e.id})">✏️</button><button class="x" onclick="delGasto(${e.id})">✕</button></span></div>`).join('')}
       ${fs.map(f=>`<div class="row"><span>Fixo · ${f.desc}</span><b class="neg">${R(-f.value)}</b></div>`).join('')}
       <div class="row"><b>Total ${k.name}</b><b class="neg">${R(-totDe(k))}</b></div></div>`;
@@ -196,6 +196,8 @@ function vCartoes(){
     <input id="c-v" inputmode="decimal" placeholder="Valor TOTAL da compra (ex.: 120,50)">
     <div class="g2"><input id="c-d" type="date" value="${hoje()}">
     <select id="c-t"><option value="vista">À vista</option><option value="prazo">A prazo</option></select></div>
+    <label class="mut">Mês da fatura (1ª cobrança) – vazio = mesmo mês da compra</label>
+    <div class="g2"><input id="c-b" type="month"><button type="button" onclick="proxMes()">Mês seguinte</button></div>
     <input id="c-p" type="number" min="2" placeholder="Nº de parcelas (só se for a prazo)">
     <button onclick="addGasto()">Adicionar</button></div>
   <div class="card"><label class="mut">Mostrar</label>
@@ -203,10 +205,13 @@ function vCartoes(){
   ${blocos||'<div class="card"><span class="mut">Nada neste mês.</span></div>'}
   <div class="card"><div class="row"><b>Total ${sel.f?'do cartão':'dos cartões'}</b><b class="neg">${R(-soma(lista.map(totDe)))}</b></div></div>`;
 }
+// Botão "Mês seguinte": preenche o mês da fatura com o mês depois da data da compra
+const proxMes=()=>{const d=$('#c-d').value||hoje();$('#c-b').value=sh(d.slice(0,7),1)};
 function addGasto(){
   const v=parseFloat($('#c-v').value.replace(',','.')),t=$('#c-t').value;
   if(!v||!$('#c-d').value)return alert('Preencha valor e data');
   db.exp.push({id:db.nid++,cardId:+(sel.c||db.cards[0].id),desc:$('#c-x').value||'Gasto',total:v,date:$('#c-d').value,
+    bill:$('#c-b').value||$('#c-d').value.slice(0,7),   // mês em que a 1ª cobrança cai (escolhido por você)
     type:t,parcels:t=='prazo'?Math.max(2,+$('#c-p').value||2):1});
   save();render();
 }
@@ -350,6 +355,7 @@ function editar(t,id){
     h=`<select id="e-c">${optL('cards',r.cardId)}</select><input id="e-x" value="${esc(r.desc)}">
     <input id="e-v" inputmode="decimal" value="${fmtN(r.total)}">
     <div class="g2"><input id="e-d" type="date" value="${r.date}"><select id="e-t"><option value="vista" ${r.type=='vista'?'selected':''}>À vista</option><option value="prazo" ${r.type=='prazo'?'selected':''}>A prazo</option></select></div>
+    <label class="mut">Mês da fatura (1ª cobrança)</label><input id="e-b" type="month" value="${r.bill||r.date.slice(0,7)}">
     <input id="e-p" type="number" min="2" value="${r.type=='prazo'?r.parcels:''}" placeholder="Nº de parcelas (só a prazo)">
     <div class="mut">Valor TOTAL da compra. Mudar valor, data ou parcelas atualiza todas as parcelas.</div>`;
   }else if(t=='mov'||t=='inv'){const q=KE[t];r=db[t].find(x=>x.id==id);
@@ -372,7 +378,7 @@ function salvarEd(){
   if(!n('v'))return alert('Preencha o valor');
   if(t=='exp'){
     if(!g('d'))return alert('Preencha a data');
-    Object.assign(db.exp.find(x=>x.id==id),{cardId:+g('c'),desc:g('x')||'Gasto',total:n('v'),date:g('d'),type:g('t'),parcels:g('t')=='prazo'?Math.max(2,+g('p')||2):1});
+    Object.assign(db.exp.find(x=>x.id==id),{cardId:+g('c'),desc:g('x')||'Gasto',total:n('v'),date:g('d'),bill:g('b')||g('d').slice(0,7),type:g('t'),parcels:g('t')=='prazo'?Math.max(2,+g('p')||2):1});
   }else if(t=='mov'||t=='inv'){
     if(!g('d'))return alert('Preencha a data');
     Object.assign(db[t].find(x=>x.id==id),{[KE[t].fk]:+g('c'),desc:g('x')||'Lançamento',value:Math.abs(n('v'))*g('t'),date:g('d')});

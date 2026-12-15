@@ -57,6 +57,15 @@ Use as setas ‹ › para trocar de mês.
 - Investimentos funcionam do mesmo jeito (Total anterior → Total acumulado).
 - **Onde fica no código:** a função `iniMes` (procure `Saldo INICIAL do mês`) soma tudo que foi lançado antes do mês escolhido. Ela é usada em `vMov` e `vResumo`.
 
+## Data da compra x mês da fatura (Cartões)
+- Ao lançar um gasto, você informa a **data real da compra** e o **Mês da fatura (1ª cobrança)**. A compra aparece (ou começa a ser parcelada) a partir desse mês, não no mês da data.
+- Deixando o mês da fatura vazio, vale o mesmo mês da compra. O botão **Mês seguinte** preenche o mês depois da data da compra.
+- Exemplo: compra em 28/11, a prazo em 3x, mês da fatura 12/2026. As parcelas caem em dezembro, janeiro e fevereiro. Em novembro a compra não entra na soma.
+- Na lista, se a cobrança começa em outro mês, aparece "comprado em dd/mm · 1ª cobrança mm/aaaa". A data mostrada na linha continua sendo a da compra.
+- Compras antigas, lançadas antes desta mudança, continuam no mês da compra. Para mudar, toque no ✏️ e ajuste o mês da fatura.
+- **Onde fica no código:** a regra está em `cobrancas()`: `k=mi(m)-mi(e.bill||e.date.slice(0,7))`. O campo novo é `bill`, no formulário (`id="c-b"`), em `addGasto` e na edição (`id="e-b"`).
+- **Fechamento automático (ex.: fatura fecha dia 20):** em `addGasto`, troque `$('#c-b').value||$('#c-d').value.slice(0,7)` por uma regra que use o dia, por exemplo: `$('#c-b').value||sh($('#c-d').value.slice(0,7),+$('#c-d').value.slice(8)>20?1:0)`. Troque o 20 pelo dia de fechamento do seu cartão.
+
 ## Tela de abertura (splash)
 Ao abrir, o app mostra `splash.jpg` cobrindo a tela toda por 2 segundos e depois some suavemente.
 - **Trocar a imagem:** crie uma imagem de **1220 x 2712 px** (Xiaomi Redmi Note 14 Pro 5G; no 4G é 1080 x 2400, também funciona) e salve com o nome `splash.jpg`, substituindo o da pasta. Deixe o desenho importante no centro, pois as bordas podem ser cortadas.
