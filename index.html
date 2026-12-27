@@ -81,7 +81,9 @@ let db=JSON.parse(localStorage.getItem(KEY)||'null')||{
   nid:100  // contador para criar ids novos
 };
 db.sal=db.sal||{};db.fix=db.fix||[];   // v2: salário por mês e gastos fixos (garante que dados antigos continuam funcionando)
-const save=()=>localStorage.setItem(KEY,JSON.stringify(db));
+// Configuração da planilha (link, senha, automático). Fica separada do db para não ir no backup.
+let SYNC=JSON.parse(localStorage.getItem('araraSync')||'{}'),tmrSync=null,puxando=false;
+const save=()=>{localStorage.setItem(KEY,JSON.stringify(db));agendaEnvio()};   // toda alteração salva também agenda o envio à planilha
 /* Despesas mensais (v3): lista inicial vinda da sua planilha. cat 'ess' = essenciais, 'nao' = não essenciais.
    Cada item: [nome, valor médio]. Isto só vale na 1ª vez; depois você edita na aba Despesas mensais. */
 if(!db.desp){
@@ -318,7 +320,7 @@ function vConfig(){
     <input value="${x.name}" onchange="renomear('${l}',${x.id},this.value)">
     <button class="x" onclick="remover('${l}',${x.id})">✕</button></div>`).join('')}
     <div class="g2"><input id="n-${l}" placeholder="Novo nome"><button onclick="novo('${l}')">Adicionar</button></div></div>`;
-  return bloco('cards','💳 Cartões')+bloco('banks','🏦 Bancos')+bloco('invests','📈 Investimentos')+
+  return blocoSync()+bloco('cards','💳 Cartões')+bloco('banks','🏦 Bancos')+bloco('invests','📈 Investimentos')+
   `<div class="card"><h3>💾 Backup (para levar os dados do celular ao PC)</h3>
     <button onclick="exportar()">Baixar backup</button>
     <input type="file" accept=".json" onchange="importar(this.files[0])"></div>`;
@@ -389,6 +391,98 @@ function salvarEd(){
   save();fecharEd();render();
 }
 
+/* ===== PASSO 5C: SINCRONIZAR COM A PLANILHA DO GOOGLE (nos dois sentidos) =====
+   APP -> PLANILHA: enviar() manda os dados; cada aba da planilha vira uma tabela legível.
+   PLANILHA -> APP: puxar() lê as abas e reconstrói os dados do app. Quem escreve por último vale.
+   O conversor está em duas funções: paraAbas() (app -> linhas) e deAbas() (linhas -> app). */
+function salvaSync(){localStorage.setItem('araraSync',JSON.stringify(SYNC))}
+function stSync(m){SYNC.msg=m;salvaSync();const el=$('#sy-st');if(el)el.textContent=m}
+const horaAgora=()=>new Date().toLocaleString('pt-BR');
+function cfgSync(){SYNC.url=$('#sy-u').value.trim();SYNC.token=$('#sy-t').value.trim();SYNC.auto=$('#sy-a').checked;salvaSync()}
+function blocoSync(){
+  return `<div class="card"><h3>🔄 Planilha do Google</h3>
+    <input id="sy-u" placeholder="Link do app da web (termina em /exec)" value="${esc(SYNC.url||'')}" onchange="cfgSync()">
+    <input id="sy-t" placeholder="Senha (a mesma do script)" value="${esc(SYNC.token||'')}" onchange="cfgSync()">
+    <label class="mut" style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto" id="sy-a" ${SYNC.auto?'checked':''} onchange="cfgSync()"> Sincronizar automaticamente</label>
+    <div class="g2"><button onclick="cfgSync();enviar()">App → Planilha</button><button onclick="cfgSync();puxar()">Planilha → App</button></div>
+    <button style="background:#33465c;color:var(--txt)" onclick="desfazerPux()">Desfazer última puxada</button>
+    <div class="mut" id="sy-st">${SYNC.msg||'Ainda não configurado.'}</div></div>`;
+}
+// Cada aba: linhas (a 1ª é o cabeçalho), texto = colunas de data/mês (ficam como texto), moeda = colunas em R$
+function paraAbas(){
+  const N=(l,id)=>nome(l,id);
+  return {
+    'Contas':{linhas:[['Tipo','Nome'],...db.cards.map(x=>['Cartão',x.name]),...db.banks.map(x=>['Banco',x.name]),...db.invests.map(x=>['Investimento',x.name])]},
+    'Cartões':{texto:[4,5],moeda:[3],linhas:[['ID','Cartão','Descrição','Valor total','Data da compra','Mês da fatura','Tipo','Parcelas'],
+      ...db.exp.map(e=>[e.id,N('cards',e.cardId),e.desc,e.total,e.date,e.bill||e.date.slice(0,7),e.type=='prazo'?'A prazo':'À vista',e.parcels])]},
+    'Bancos':{texto:[4],moeda:[3],linhas:[['ID','Banco','Descrição','Valor (+ entrada / - saída)','Data'],
+      ...db.mov.map(x=>[x.id,N('banks',x.bankId),x.desc,x.value,x.date])]},
+    'Investimentos':{texto:[4],moeda:[3],linhas:[['ID','Investimento','Descrição','Valor (+ aporte / - retirada)','Data'],
+      ...db.inv.map(x=>[x.id,N('invests',x.invId),x.desc,x.value,x.date])]},
+    'Fixos':{texto:[4,5],moeda:[2],linhas:[['ID','Descrição','Valor','Cartão (vazio = sem cartão)','Início','Fim'],
+      ...db.fix.map(f=>[f.id,f.desc,f.value,f.cardId?N('cards',f.cardId):'',f.start,f.end||''])]},
+    'Salário':{texto:[0],moeda:[1,2,3,4,5],linhas:[['Mês','Salário','Insalubridade','VT','INSS','IR'],
+      ...Object.keys(db.sal).sort().map(m=>[m,db.sal[m].base,db.sal[m].insal,db.sal[m].vt,db.sal[m].inss,db.sal[m].ir])]},
+    'Despesas':{moeda:[3],linhas:[['ID','Grupo','Nome','Valor médio'],
+      ...db.desp.map(d=>[d.id,d.cat=='ess'?'Essenciais':'Não essenciais',d.name,d.value])]}
+  };
+}
+function deAbas(ab){
+  const L=n=>(ab[n]||[]).slice(1).filter(r=>r.some(c=>String(c).trim()!==''));          // linhas da aba, sem cabeçalho e sem linhas vazias
+  const N=v=>{if(typeof v=='number')return v;v=String(v).trim();return parseFloat(v.includes(',')?v.replace(/\./g,'').replace(',','.'):v)||0};   // aceita 1.234,56
+  const D=v=>{v=String(v||'').trim();let m;if(m=v.match(/^(\d{4}-\d{2}-\d{2})/))return m[1];if(m=v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/))return `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;return ''};  // aceita 28/11/2026
+  const M=v=>{v=String(v||'').trim();let m;if(m=v.match(/^(\d{4}-\d{2})/))return m[1];if(m=v.match(/^(\d{1,2})\/(\d{4})$/))return `${m[2]}-${m[1].padStart(2,'0')}`;return ''};        // aceita 11/2026
+  const old=db;
+  let nid=Math.max(old.nid,...['Cartões','Bancos','Investimentos','Fixos','Despesas'].flatMap(n=>L(n).map(r=>+r[0]||0)))+1;
+  const novoId=v=>+v>0?+v:nid++;                                                         // linha sem ID (digitada na planilha) ganha um ID novo
+  const contas=L('Contas');
+  const lista=(tipo,antigas)=>{const o=[];contas.filter(r=>String(r[0]).startsWith(tipo)).forEach(r=>{const n=String(r[1]).trim();
+    if(n&&!o.some(x=>x.name==n))o.push({id:(antigas.find(a=>a.name==n)||{}).id||nid++,name:n})});return o.length?o:antigas};
+  const cards=lista('Cart',old.cards),banks=lista('Banc',old.banks),invests=lista('Invest',old.invests);
+  const conta=(lst,nm)=>{nm=String(nm).trim();if(!nm)return null;let x=lst.find(a=>a.name==nm);if(!x){x={id:nid++,name:nm};lst.push(x)}return x.id};   // nome novo vira conta nova
+  const ou=(n,f,v)=>ab[n]?f():v;                                                         // aba que não veio: mantém o que o app já tem
+  const dataOk=d=>/^\d{4}-\d{2}-\d{2}$/.test(d);
+  const exp=ou('Cartões',()=>L('Cartões').map(r=>{const t=/prazo/i.test(r[6]);return{id:novoId(r[0]),cardId:conta(cards,r[1])||cards[0].id,desc:String(r[2]||'Gasto'),total:N(r[3]),
+    date:D(r[4]),bill:M(r[5])||D(r[4]).slice(0,7),type:t?'prazo':'vista',parcels:t?Math.max(2,N(r[7])||2):1}}).filter(e=>dataOk(e.date)),old.exp);
+  const mov=ou('Bancos',()=>L('Bancos').map(r=>({id:novoId(r[0]),bankId:conta(banks,r[1])||banks[0].id,desc:String(r[2]||'Lançamento'),value:N(r[3]),date:D(r[4])})).filter(x=>dataOk(x.date)),old.mov);
+  const inv=ou('Investimentos',()=>L('Investimentos').map(r=>({id:novoId(r[0]),invId:conta(invests,r[1])||invests[0].id,desc:String(r[2]||'Lançamento'),value:N(r[3]),date:D(r[4])})).filter(x=>dataOk(x.date)),old.inv);
+  const fix=ou('Fixos',()=>L('Fixos').map(r=>({id:novoId(r[0]),desc:String(r[1]||'Fixo'),value:N(r[2]),cardId:conta(cards,r[3])||0,start:M(r[4]),end:M(r[5])})).filter(f=>/^\d{4}-\d{2}$/.test(f.start)),old.fix);
+  const desp=ou('Despesas',()=>L('Despesas').map(r=>({id:novoId(r[0]),cat:/n[ãa]o/i.test(r[1])?'nao':'ess',name:String(r[2]||'Despesa'),value:N(r[3])})),old.desp);
+  const sal=ou('Salário',()=>{const o={};L('Salário').forEach(r=>{const m=M(r[0]);if(m)o[m]={base:N(r[1]),insal:N(r[2]),vt:N(r[3]),inss:N(r[4]),ir:N(r[5])}});return o},old.sal);
+  return {cards,banks,invests,exp,mov,inv,fix,sal,desp,nid};
+}
+// Fala com o script do Google. Usa "text/plain" (sem cabeçalhos extras) para o navegador aceitar sem bloqueio.
+async function chamar(corpo){
+  const r=await fetch(SYNC.url,{method:'POST',body:JSON.stringify({senha:SYNC.token,...corpo})});
+  const j=await r.json();if(!j.ok)throw new Error(j.erro||'erro desconhecido');return j;
+}
+async function enviar(silencioso){
+  if(!SYNC.url||!SYNC.token){if(!silencioso)alert('Preencha o link e a senha em Config.');return}
+  clearTimeout(tmrSync);stSync('Enviando…');
+  try{await chamar({acao:'gravar',abas:paraAbas()});SYNC.pend=false;stSync('Enviado em '+horaAgora())}
+  catch(e){stSync('Falha ao enviar ('+e.message+'). Tento de novo quando voltar a conexão.')}
+}
+async function puxar(silencioso){
+  if(!SYNC.url||!SYNC.token){if(!silencioso)alert('Preencha o link e a senha em Config.');return}
+  stSync('Buscando…');
+  try{
+    const j=await chamar({acao:'ler'});
+    if(!j.abas||!j.abas['Cartões'])throw new Error('a planilha ainda não tem dados; use App → Planilha primeiro');
+    localStorage.setItem(KEY+'Antes',JSON.stringify(db));                                // cópia de segurança (botão "Desfazer última puxada")
+    puxando=true;db=deAbas(j.abas);save();puxando=false;SYNC.pend=false;
+    stSync('Puxado em '+horaAgora());render();
+  }catch(e){puxando=false;stSync('Falha ao puxar ('+e.message+').')}
+}
+function desfazerPux(){
+  const a=localStorage.getItem(KEY+'Antes');if(!a)return alert('Não há cópia anterior.');
+  if(confirm('Voltar aos dados de antes da última puxada?')){db=JSON.parse(a);save();render()}
+}
+// Chamado por save(): espera 3 segundos sem novas alterações e então envia (junta várias alterações seguidas)
+function agendaEnvio(){
+  if(puxando||!SYNC.url||!SYNC.auto)return;
+  SYNC.pend=true;salvaSync();clearTimeout(tmrSync);tmrSync=setTimeout(()=>enviar(true),3000);
+}
+
 /* ===== PASSO 5B: TELA DE ABERTURA =====
    SPLASH_MS = quanto tempo a imagem splash.jpg fica na tela (em milissegundos: 2000 = 2 segundos). */
 const SPLASH_MS=2000;
@@ -398,6 +492,9 @@ setTimeout(()=>$('#splash').classList.add('off'),SPLASH_MS);
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
 $('#app').addEventListener('click',()=>menu(false));   // tocar fora do menu fecha
 render();
+// Sincronização automática ao abrir: se houver alteração ainda não enviada, envia; se não, puxa o que mudou na planilha
+if(SYNC.url&&SYNC.auto)SYNC.pend?enviar(true):puxar(true);
+addEventListener('online',()=>{if(SYNC.pend)enviar(true)});   // voltou a internet: envia o que ficou pendente
 </script>
 </body>
 </html>

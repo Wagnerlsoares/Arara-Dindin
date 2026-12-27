@@ -4,6 +4,7 @@
 - **index.html** – o app inteiro (visual, telas e lógica). É o único que você edita no dia a dia.
 - **manifest.json** – nome, cor e ícone quando instalado no celular.
 - **sw.js** – deixa o app abrir sem internet.
+- **Google-Apps-Script/Codigo.gs** – código para colar na planilha do Google (sincronização).
 - **icon-192.png / icon-512.png** – ícone do app.
 - **splash.jpg** – imagem de abertura em tela cheia (1220 x 2712 px). A atual junta as 3 imagens das araras com o nome do app.
 
@@ -62,6 +63,42 @@ Use as setas ‹ › para trocar de mês.
 - Compras antigas, lançadas antes desta mudança, continuam no mês da compra. Para mudar, toque no ✏️ e ajuste o mês da fatura.
 - **Onde fica no código:** a regra está em `cobrancas()`: `k=mi(m)-mi(e.bill||e.date.slice(0,7))`. O campo novo é `bill`, no formulário (`id="c-b"`), em `addGasto` e na edição (`id="e-b"`).
 - **Fechamento automático (ex.: fatura fecha dia 20):** em `addGasto`, troque `$('#c-b').value||$('#c-d').value.slice(0,7)` por uma regra que use o dia, por exemplo: `$('#c-b').value||sh($('#c-d').value.slice(0,7),+$('#c-d').value.slice(8)>20?1:0)`. Troque o 20 pelo dia de fechamento do seu cartão.
+
+## Sincronizar com a planilha do Google (nos dois sentidos)
+O app e a planilha viram duas cópias dos mesmos dados. **App → Planilha** escreve tudo na planilha. **Planilha → App** lê a planilha e atualiza o app. Quem escreve por último vale.
+
+**Montagem (uma vez só, no computador é mais fácil)**
+1. Crie uma planilha **nova** no Google Drive, por exemplo "Arara Dindin – dados". Não use a planilha dos seus meses, porque o app apaga e reescreve as abas dele.
+2. Na planilha: **Extensões > Apps Script**. Apague o que estiver lá, abra o arquivo `Google-Apps-Script/Codigo.gs` desta pasta, copie tudo e cole.
+3. Na 1ª linha do código, troque `troque-esta-senha` por uma senha longa só sua. Salve (ícone do disquete).
+4. **Implantar > Nova implantação > ícone de engrenagem > App da Web.** Em "Executar como" deixe **Eu**; em "Quem pode acessar" escolha **Qualquer pessoa**. Toque em Implantar e autorize (se aparecer "app não verificado": Avançado > Acessar).
+5. Copie o **URL do app da Web** (termina em `/exec`). Abrir esse URL no navegador deve mostrar "Arara Dindin online".
+6. No app: **Config > Planilha do Google**. Cole o URL e a senha, toque em **App → Planilha**. Confira se as abas apareceram na planilha: Contas, Cartões, Bancos, Investimentos, Fixos, Salário e Despesas.
+7. Marque **Sincronizar automaticamente** se quiser o envio automático.
+
+**Como funciona o automático**
+- Cada alteração no app é enviada à planilha cerca de 3 segundos depois. Se estiver sem internet, fica pendente e é enviada quando a conexão voltar.
+- Ao abrir o app: se houver algo pendente, ele envia; se não houver, **puxa** as mudanças que você fez na planilha.
+- Antes de cada puxada o app guarda uma cópia. O botão **Desfazer última puxada** volta ao que havia antes.
+
+**Editar pela planilha (para o app puxar)**
+- **Linha nova:** escreva na primeira linha vazia da aba, **deixando a coluna ID vazia**. O app cria o ID sozinho.
+- Datas: `2026-11-28` ou `28/11/2026`. Mês da fatura: `2026-12` ou `12/2026`. Valores: `1234.56` ou `1.234,56`. Tipo da compra: `A prazo` ou `À vista`.
+- **Apagar:** apague a linha inteira. **Mudar valor:** edite a célula.
+- Bancos/Investimentos: valor positivo é entrada/aporte, negativo é saída/retirada.
+- O nome do cartão, banco ou investimento da linha precisa ser igual ao que está na aba **Contas**. Nome que não existir vira uma conta nova. Para renomear uma conta, troque o nome na aba Contas e em todas as linhas dela (Ctrl+H, localizar e substituir).
+- Linha sem data válida é ignorada.
+- **Não escreva em outras colunas nem mude o cabeçalho** dessas abas: a cada envio o app limpa e reescreve cada aba. Para suas contas e gráficos, crie uma aba com outro nome (por exemplo "Meus cálculos") que leia dessas.
+
+**Cuidados**
+- Quem tiver o URL **e** a senha consegue ler e gravar seus dados. Não compartilhe os dois. Para trocar a senha, mude no `Codigo.gs`, em Implantar > Gerenciar implantações > editar > Nova versão, e atualize no app.
+- Se mudar o `Codigo.gs` depois, é preciso criar uma **nova versão** da implantação para valer.
+- Se mexer no celular e na planilha ao mesmo tempo, vale a última alteração enviada. Faça backup em Config de vez em quando.
+
+**Onde fica no código**
+- `Codigo.gs`: `doPost` com as ações `gravar` (app → planilha) e `ler` (planilha → app). A lista `ABAS` diz quais abas o app controla.
+- `index.html`, procure `PASSO 5C`: `paraAbas()` monta as linhas de cada aba, `deAbas()` faz o caminho de volta, `enviar()`/`puxar()` falam com o script e `agendaEnvio()` controla o envio automático (o `3000` é o tempo de espera em milissegundos).
+- **Incluir uma coluna nova numa aba:** acrescente o título e o valor em `paraAbas` (mesma posição) e leia em `deAbas` (`r[posição]`).
 
 ## Tela de abertura (splash)
 Ao abrir, o app mostra `splash.jpg` cobrindo a tela toda por 2 segundos e depois some suavemente.
