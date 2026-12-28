@@ -90,6 +90,13 @@ O app e a planilha viram duas cópias dos mesmos dados. **App → Planilha** esc
 - Linha sem data válida é ignorada.
 - **Não escreva em outras colunas nem mude o cabeçalho** dessas abas: a cada envio o app limpa e reescreve cada aba. Para suas contas e gráficos, crie uma aba com outro nome (por exemplo "Meus cálculos") que leia dessas.
 
+**Se aparecer "Failed to fetch" (falha ao enviar)**
+1. Abra o link `/exec` no navegador, de preferência numa aba anônima. Deve aparecer `{"ok":true,"msg":"Arara Dindin online"}`.
+2. Se pedir login do Google, mostrar erro ou "página não encontrada": em Apps Script, **Implantar > Gerenciar implantações > lápis (editar)**. Confira **Executar como: Eu** e **Quem pode acessar: Qualquer pessoa**. Escolha **Nova versão** e implante. Use o URL que termina em `/exec` (não o que termina em `/dev`).
+3. Se nunca autorizou: no editor, escolha a função `doGet` ao lado do botão Executar, toque em Executar e aceite as permissões.
+4. Se o link mostra "online" no navegador mas o app falha: teste no Chrome do computador, desligue bloqueador de anúncios, VPN ou DNS privado, e confira se o link e a senha foram colados sem espaços.
+5. Contas de trabalho ou escola (Google Workspace) podem proibir o acesso "Qualquer pessoa". Nesse caso use uma conta pessoal do Google para a planilha.
+
 **Cuidados**
 - Quem tiver o URL **e** a senha consegue ler e gravar seus dados. Não compartilhe os dois. Para trocar a senha, mude no `Codigo.gs`, em Implantar > Gerenciar implantações > editar > Nova versão, e atualize no app.
 - Se mudar o `Codigo.gs` depois, é preciso criar uma **nova versão** da implantação para valer.

@@ -451,6 +451,10 @@ function deAbas(ab){
   const sal=ou('Salário',()=>{const o={};L('Salário').forEach(r=>{const m=M(r[0]);if(m)o[m]={base:N(r[1]),insal:N(r[2]),vt:N(r[3]),inss:N(r[4]),ir:N(r[5])}});return o},old.sal);
   return {cards,banks,invests,exp,mov,inv,fix,sal,desp,nid};
 }
+// Confere se o link parece o do app da web do Google (precisa terminar em /exec)
+const checaUrl=()=>/^https:\/\/script\.google\.com\/.+\/exec$/.test(SYNC.url)?'':'O link precisa começar com https://script.google.com e terminar em /exec (use o "URL do app da Web" da implantação).';
+// "Failed to fetch" quase sempre é link errado ou acesso da implantação diferente de "Qualquer pessoa"
+const dica=e=>e.message=='Failed to fetch'?' Abra o link /exec no navegador: deve aparecer "Arara Dindin online". Se pedir login ou der erro, refaça a implantação com acesso "Qualquer pessoa".':'';
 // Fala com o script do Google. Usa "text/plain" (sem cabeçalhos extras) para o navegador aceitar sem bloqueio.
 async function chamar(corpo){
   const r=await fetch(SYNC.url,{method:'POST',body:JSON.stringify({senha:SYNC.token,...corpo})});
@@ -458,12 +462,14 @@ async function chamar(corpo){
 }
 async function enviar(silencioso){
   if(!SYNC.url||!SYNC.token){if(!silencioso)alert('Preencha o link e a senha em Config.');return}
+  const pb=checaUrl();if(pb){stSync(pb);if(!silencioso)alert(pb);return}
   clearTimeout(tmrSync);stSync('Enviando…');
   try{await chamar({acao:'gravar',abas:paraAbas()});SYNC.pend=false;stSync('Enviado em '+horaAgora())}
-  catch(e){stSync('Falha ao enviar ('+e.message+'). Tento de novo quando voltar a conexão.')}
+  catch(e){stSync('Falha ao enviar ('+e.message+').'+dica(e))}
 }
 async function puxar(silencioso){
   if(!SYNC.url||!SYNC.token){if(!silencioso)alert('Preencha o link e a senha em Config.');return}
+  const pb=checaUrl();if(pb){stSync(pb);if(!silencioso)alert(pb);return}
   stSync('Buscando…');
   try{
     const j=await chamar({acao:'ler'});
@@ -471,7 +477,7 @@ async function puxar(silencioso){
     localStorage.setItem(KEY+'Antes',JSON.stringify(db));                                // cópia de segurança (botão "Desfazer última puxada")
     puxando=true;db=deAbas(j.abas);save();puxando=false;SYNC.pend=false;
     stSync('Puxado em '+horaAgora());render();
-  }catch(e){puxando=false;stSync('Falha ao puxar ('+e.message+').')}
+  }catch(e){puxando=false;stSync('Falha ao puxar ('+e.message+').'+dica(e))}
 }
 function desfazerPux(){
   const a=localStorage.getItem(KEY+'Antes');if(!a)return alert('Não há cópia anterior.');
